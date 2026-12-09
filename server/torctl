@@ -2,6 +2,7 @@
 set -euo pipefail
 cmd="${1:-status}"
 arg="${2:-}"
+TOR_SERVICE="tor"
 
 get_exit_ip() {
     python3 - <<'PYEOF'
