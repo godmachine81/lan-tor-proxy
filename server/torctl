@@ -5,16 +5,38 @@ arg="${2:-}"
 TOR_SERVICE="tor"
 
 get_exit_ip() {
-    python3 - <<'PYEOF'
-import json, subprocess
-url = "https" + chr(58) + chr(47)*2 + "check.torproject." + "org/api/ip"
-try:
-    out = subprocess.check_output(["curl", "-s", "--max-time", "10", "--socks5-hostname", "127.0.0.1:9050", url], text=True)
-    data = json.loads(out)
-    print(f"Exit IP: {data.get('IP', 'unknown')} (IsTor={data.get('IsTor', False)})")
-except Exception as e:
-    print(f"Exit IP check unavailable ({e})")
-PYEOF
+    python3 - <<'INNER_EOF'
+import concurrent.futures, json, subprocess
+
+tor_url = "https" + chr(58) + chr(47)*2 + "check.torproject." + "org/api/ip"
+wan_url = "https" + chr(58) + chr(47)*2 + "api.ipify." + "org?format=json"
+
+def fetch_tor():
+    try:
+        out = subprocess.check_output(
+            ["curl", "-s", "--max-time", "10", "--socks5-hostname", "127.0.0.1:9050", tor_url],
+            text=True
+        )
+        d = json.loads(out)
+        return d.get("IP", "unknown"), d.get("IsTor", False)
+    except Exception:
+        return "unavailable", False
+
+def fetch_wan():
+    try:
+        out = subprocess.check_output(["curl", "-s", "--max-time", "6", wan_url], text=True)
+        return json.loads(out).get("ip", "unknown")
+    except Exception:
+        return "unavailable"
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+    f_tor = ex.submit(fetch_tor)
+    f_wan = ex.submit(fetch_wan)
+    tor_ip, is_tor = f_tor.result()
+    wan_ip = f_wan.result()
+
+print(f"Tor Exit IP: {tor_ip} | Real WAN IP: {wan_ip} (IsTor={is_tor})")
+INNER_EOF
 }
 
 rotate_circuit() {
