@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
 TOR_SERVER="tor-gateway"
 [[ -f "${HOME}/.config/lan-tor-proxy.conf" ]] && source "${HOME}/.config/lan-tor-proxy.conf"
 [[ -f /etc/lan-tor-proxy.conf ]] && source /etc/lan-tor-proxy.conf
-ssh -n -o BatchMode=yes "root@${TOR_SERVER}" "/usr/local/bin/torctl $*"
+
+if [[ "${1:-}" == "country" && -z "${2:-}" && -t 1 ]]; then
+    ssh -t -o BatchMode=yes "root@${TOR_SERVER}" "/usr/local/bin/torctl country"
+else
+    ssh -n -o BatchMode=yes "root@${TOR_SERVER}" "/usr/local/bin/torctl $*"
+fi
