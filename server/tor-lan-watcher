@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+STATE_DIR="/run/tor-lan-watcher"
+COOLDOWN=300
+mkdir -p "$STATE_DIR"
+
+send_alert() {
+    local src_ip="$1"
+    local hostname_info
+    hostname_info="$(getent hosts "$src_ip" 2>/dev/null | awk '{print $2; exit}' || true)"
+    [[ -z "$hostname_info" ]] && hostname_info="$(ip neigh show "$src_ip" 2>/dev/null | awk '{print $5; exit}' || true)"
+    local label="$src_ip"
+    [[ -n "$hostname_info" ]] && label="${hostname_info} (${src_ip})"
+
+    local title="Tor Proxy Active"
+    local body="New LAN session from ${label} -> tor-gateway:9050 ($(date +%H:%M:%S))"
+
+    if id toradmin >/dev/null 2>&1; then
+        local uid_num
+        uid_num="$(id -u toradmin)"
+        if [[ -S "/run/user/${uid_num}/bus" ]] && command -v notify-send >/dev/null 2>&1; then
+            su -s /bin/bash toradmin -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid_num}/bus notify-send -a 'Tor Proxy' -u low -i network-vpn-symbolic '${title}' '${body}'" 2>/dev/null || true
+        fi
+    fi
+
+    ssh -o BatchMode=yes -o ConnectTimeout=2 toradmin@client-host \
+        "/home/toradmin/.local/bin/tor-notify-local \"${title}\" \"${body}\"" 2>/dev/null || true
+
+    logger -t tor-lan-watcher "$body"
+}
+
+while true; do
+    now="$(date +%s)"
+    while read -r src_ip; do
+        [[ -z "$src_ip" || "$src_ip" == "127.0.0.1" ]] && continue
+        stamp_file="${STATE_DIR}/${src_ip//[^0-9a-fA-F.:]/_}"
+        last_seen=0
+        [[ -f "$stamp_file" ]] && last_seen="$(cat "$stamp_file" 2>/dev/null || echo 0)"
+
+        if (( now - last_seen >= COOLDOWN )); then
+            send_alert "$src_ip"
+        fi
+        echo "$now" > "$stamp_file"
+    done < <(ss -tn state established "( sport = :9050 )" 2>/dev/null | awk 'NR>1 {print $4}' | sed -E 's/^\[?([^]]+)\]:[0-9]+$/\1/' | sort -u)
+
+    sleep 2
+done

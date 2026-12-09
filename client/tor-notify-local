@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TITLE="${1:-Tor LAN Session}"
+BODY="${2:-Client connected to tor-gateway:9050}"
+
+UID_NUM="$(id -u toradmin)"
+DBUS_ADDR="unix:path=/run/user/${UID_NUM}/bus"
+
+if [[ -S "/run/user/${UID_NUM}/bus" ]] && command -v notify-send >/dev/null 2>&1; then
+    sudo -n -u toradmin DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" \
+        notify-send -a "Tor Proxy" -u low -i network-vpn-symbolic \
+        --hint=string:desktop-entry:org.gnome.Settings \
+        "$TITLE" "$BODY" 2>/dev/null || \
+    DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR" \
+        notify-send -a "Tor Proxy" -u low -i network-vpn-symbolic \
+        --hint=string:desktop-entry:org.gnome.Settings \
+        "$TITLE" "$BODY" 2>/dev/null || true
+fi

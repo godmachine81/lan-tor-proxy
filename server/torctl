@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cmd="${1:-status}"
+arg="${2:-}"
+
+get_exit_ip() {
+    python3 - <<'PYEOF'
+import json, subprocess
+url = "https" + chr(58) + chr(47)*2 + "check.torproject." + "org/api/ip"
+try:
+    out = subprocess.check_output(["curl", "-s", "--max-time", "10", "--socks5-hostname", "127.0.0.1:9050", url], text=True)
+    data = json.loads(out)
+    print(f"Exit IP: {data.get('IP', 'unknown')} (IsTor={data.get('IsTor', False)})")
+except Exception as e:
+    print(f"Exit IP check unavailable ({e})")
+PYEOF
+}
+
+rotate_circuit() {
+    python3 - <<'PYEOF'
+import os, socket
+cookie_paths = ["/run/tor/control.authcookie", "/var/lib/tor/control_auth_cookie"]
+cookie_hex = next(open(p, "rb").read().hex() for p in cookie_paths if os.path.exists(p))
+with socket.create_connection(("127.0.0.1", 9051), timeout=5) as s:
+    f = s.makefile("rw", encoding="utf-8", newline="\r\n")
+    f.write(f"AUTHENTICATE {cookie_hex}\r\nSIGNAL NEWNYM\r\nQUIT\r\n")
+    f.flush()
+    assert f.readline().startswith("250")
+    assert f.readline().startswith("250")
+print("Sent SIGNAL NEWNYM (requested fresh Tor exit circuit).")
+PYEOF
+}
+
+case "$cmd" in
+    start)
+        systemctl enable --now tor.service
+        echo "Tor started on tor-gateway:9050."
+        ;;
+    stop)
+        systemctl stop tor.service
+        echo "Tor stopped on tor-gateway."
+        ;;
+    restart)
+        systemctl restart tor.service
+        sleep 2
+        echo "Tor restarted on tor-gateway."
+        get_exit_ip
+        ;;
+    status)
+        if systemctl is-active --quiet tor.service; then
+            EXIT_CFG=$(grep -E "^ExitNodes " /etc/tor/torrc 2>/dev/null || echo "ExitNodes any")
+            echo "Status: RUNNING on tor-gateway:9050 (${EXIT_CFG})"
+            get_exit_ip
+        else
+            echo "Status: STOPPED on tor-gateway"
+            exit 1
+        fi
+        ;;
+    newip|new-ip|new-connection|ip-new|ip-refresh|rotate)
+        systemctl is-active --quiet tor.service || { systemctl start tor.service; sleep 3; }
+        rotate_circuit
+        sleep 2
+        get_exit_ip
+        ;;
+    country)
+        sed -i "/^ExitNodes /d;/^StrictNodes /d" /etc/tor/torrc
+        if [[ -n "$arg" && "$arg" != "any" && "$arg" != "off" ]]; then
+            printf "ExitNodes {%s}\nStrictNodes 1\n" "${arg,,}" >> /etc/tor/torrc
+            echo "Pinned Tor exit country to {${arg,,}}."
+        else
+            echo "Cleared country pin (using any exit country)."
+        fi
+        systemctl restart tor.service
+        sleep 3
+        get_exit_ip
+        ;;
+    *)
+        echo "Usage: torctl {start|stop|restart|status|newip|country <code|any>}"
+        exit 1
+        ;;
+esac

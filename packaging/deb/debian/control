@@ -1,0 +1,10 @@
+Source: lan-tor-proxy
+Section: net
+Priority: optional
+Maintainer: Maintainer <maintainer@https://github.com>
+Standards-Version: 4.6.2
+
+Package: lan-tor-proxy
+Architecture: all
+Depends: tor, curl, python3, iproute2, libnotify-bin
+Description: LAN Tor SOCKS5 Gateway & Notifier

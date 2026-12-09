@@ -1,0 +1,7 @@
+pkgname=lan-tor-proxy
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="LAN Tor SOCKS5 Gateway & Notifier"
+arch=(any)
+license=(MIT)
+depends=(tor curl python iproute2 libnotify)
