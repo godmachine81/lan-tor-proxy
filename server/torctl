@@ -34,25 +34,25 @@ PYEOF
 case "$cmd" in
     start)
         systemctl enable --now tor.service
-        echo "Tor started on tor-gateway:9050."
+        echo "Tor started on fedora-mini:9050."
         ;;
     stop)
         systemctl stop tor.service
-        echo "Tor stopped on tor-gateway."
+        echo "Tor stopped on fedora-mini."
         ;;
     restart)
         systemctl restart tor.service
         sleep 2
-        echo "Tor restarted on tor-gateway."
+        echo "Tor restarted on fedora-mini."
         get_exit_ip
         ;;
     status)
         if systemctl is-active --quiet tor.service; then
             EXIT_CFG=$(grep -E "^ExitNodes " /etc/tor/torrc 2>/dev/null || echo "ExitNodes any")
-            echo "Status: RUNNING on tor-gateway:9050 (${EXIT_CFG})"
+            echo "Status: RUNNING on fedora-mini:9050 (${EXIT_CFG})"
             get_exit_ip
         else
-            echo "Status: STOPPED on tor-gateway"
+            echo "Status: STOPPED on fedora-mini"
             exit 1
         fi
         ;;
@@ -72,6 +72,30 @@ case "$cmd" in
         fi
         systemctl restart tor.service
         sleep 3
+        get_exit_ip
+        ;;
+    test)
+        [[ -z "$arg" ]] && { echo "Usage: torctl test <url>"; exit 1; }
+        systemctl is-active --quiet "${TOR_SERVICE}.service" || { systemctl start "${TOR_SERVICE}.service"; sleep 3; }
+        python3 - "$arg" <<'PYTEST'
+import subprocess, sys
+target = sys.argv[1]
+if "://" not in target:
+    target = "https" + chr(58) + chr(47)*2 + target
+try:
+    hdrs = subprocess.check_output(
+        ["curl", "-sIL", "--max-time", "12", "--socks5-hostname", "127.0.0.1:9050", target],
+        text=True
+    )
+    statuses = [l.strip() for l in hdrs.splitlines() if l.upper().startswith("HTTP/")]
+    final_status = statuses[-1] if statuses else "NO_HTTP_STATUS"
+    blocked = ("cf-mitigated: challenge" in hdrs.lower()) or any(code in final_status for code in (" 403 ", " 429 ", " 503 "))
+    state = "CHALLENGED/BLOCKED" if blocked else "PASS"
+    print(f"[{state}] {target} -> {final_status}")
+except Exception as e:
+    print(f"[FAIL] {target} -> {e}")
+    sys.exit(1)
+PYTEST
         get_exit_ip
         ;;
     *)

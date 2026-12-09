@@ -4,7 +4,8 @@
 - `torctl status` — Show status, active country pin, and live Tor exit IP
 - `torctl newip` — Rotate to a fresh Tor exit IP
 - `torctl clean-ip` — Auto-rotate until finding an exit IP that passes Cloudflare cleanly
-- `torctl country <code|any>` — Pin or clear exit country codes
+- `torctl country <code|any>`
+- `torctl test <url>` — Test reachability and Cloudflare status for a specific URL over Tor — Pin or clear exit country codes
 - `torctl start | stop | restart` — Manage the Tor service
 
 ## Routing Terminal Tools Through Tor
